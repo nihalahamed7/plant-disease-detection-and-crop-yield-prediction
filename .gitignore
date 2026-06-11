@@ -1,0 +1,14 @@
+.venv/
+__pycache__/
+*.pyc
+.ipynb_checkpoints/
+datasets/
+dataset/
+data/
+models/
+*.h5
+*.pth
+*.pt
+*.pkl
+*.zip
+*.tar.gz

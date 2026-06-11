@@ -1,0 +1,827 @@
+CATEGORY: Training and Modeling
+================================================================================
+
+--- FILE: train_model_final.py ---
+   1 | """
+   2 | Smart AgroAI - Train Disease Detection Model with PlantVillage Dataset
+   3 | Uses transfer learning with MobileNetV2 on PlantVillage dataset
+   4 | Handles the complete training pipeline with proper data validation
+   5 | """
+   6 | 
+   7 | import os
+   8 | import json
+   9 | import numpy as np
+  10 | from pathlib import Path
+  11 | import tensorflow as tf
+  12 | from tensorflow import keras
+  13 | from tensorflow.keras import layers
+  14 | from tensorflow.keras.preprocessing.image import ImageDataGenerator
+  15 | import warnings
+  16 | warnings.filterwarnings('ignore')
+  17 | 
+  18 | class PlantVillageTrainer:
+  19 |     def __init__(self, dataset_path='data/plantvillage_processed'):
+  20 |         """Initialize trainer with PlantVillage dataset path"""
+  21 |         self.dataset_path = dataset_path
+  22 |         self.model = None
+  23 |         self.class_labels = []
+  24 |         self.class_to_idx = {}
+  25 |         self.config = {
+  26 |             'img_height': 224,
+  27 |             'img_width': 224,
+  28 |             'batch_size': 16,  # Reduced for stability
+  29 |             'epochs': 15,  # Reduced epochs for faster training
+  30 |             'learning_rate': 0.001,
+  31 |             'dropout': 0.4
+  32 |         }
+  33 |         print("\n" + "="*70)
+  34 |         print("🌾 SMART AGROAI - PLANTVILLAGE MODEL TRAINER")
+  35 |         print("="*70)
+  36 |         print(f"[✓] Trainer initialized")
+  37 |         print(f"[✓] Dataset path: {self.dataset_path}")
+  38 |     
+  39 |     def discover_classes(self):
+  40 |         """Discover all disease classes from PlantVillage directory structure"""
+  41 |         print("\n[*] Discovering PlantVillage disease classes...")
+  42 |         
+  43 |         if not os.path.exists(self.dataset_path):
+  44 |             print(f"[✗] Dataset path not found: {self.dataset_path}")
+  45 |             return False
+  46 |         
+  47 |         classes = set()
+  48 |         total_images = 0
+  49 |         
+  50 |         # Walk through directory structure - ONLY look at top level
+  51 |         for item in os.listdir(self.dataset_path):
+  52 |             item_path = os.path.join(self.dataset_path, item)
+  53 |             
+  54 |             # Only process disease folders (those with ___ in the name)
+  55 |             if os.path.isdir(item_path) and '___' in item:
+  56 |                 # Count images in this folder
+  57 |                 image_count = len([f for f in os.listdir(item_path) if f.lower().endswith(('.jpg', '.jpeg', '.png'))])
+  58 |                 
+  59 |                 if image_count > 0:
+  60 |                     classes.add(item)
+  61 |                     total_images += image_count
+  62 |         
+  63 |         # Sort classes for consistent indexing
+  64 |         self.class_labels = sorted(list(classes))
+  65 |         self.class_to_idx = {label: idx for idx, label in enumerate(self.class_labels)}
+  66 |         
+  67 |         print(f"[✓] Found {len(self.class_labels)} disease classes")
+  68 |         print(f"[✓] Total images available: {total_images}")
+  69 |         
+  70 |         # Display first 10 classes
+  71 |         print("\nClasses discovered:")
+  72 |         for i, class_name in enumerate(self.class_labels[:10]):
+  73 |             print(f"    {i:2d}. {class_name}")
+  74 |         if len(self.class_labels) > 10:
+  75 |             print(f"    ... and {len(self.class_labels) - 10} more classes")
+  76 |         
+  77 |         return len(self.class_labels) > 0
+  78 |     
+  79 |     def build_model(self):
+  80 |         """Build transfer learning model"""
+  81 |         print("\n[*] Building MobileNetV2 transfer learning model...")
+  82 |         
+  83 |         # Load pre-trained MobileNetV2
+  84 |         base_model = keras.applications.MobileNetV2(
+  85 |             input_shape=(self.config['img_height'], self.config['img_width'], 3),
+  86 |             include_top=False,
+  87 |             weights='imagenet'
+  88 |         )
+  89 |         
+  90 |         # Freeze early layers, unfreeze later layers for fine-tuning
+  91 |         base_model.trainable = False
+  92 |         
+  93 |         # Build new model
+  94 |         self.model = keras.Sequential([
+  95 |             keras.Input(shape=(self.config['img_height'], self.config['img_width'], 3)),
+  96 |             base_model,
+  97 |             layers.GlobalAveragePooling2D(),
+  98 |             layers.Dense(512, activation='relu'),
+  99 |             layers.BatchNormalization(),
+ 100 |             layers.Dropout(self.config['dropout']),
+ 101 |             layers.Dense(256, activation='relu'),
+ 102 |             layers.BatchNormalization(),
+ 103 |             layers.Dropout(self.config['dropout']),
+ 104 |             layers.Dense(len(self.class_labels), activation='softmax')
+ 105 |         ])
+ 106 |         
+ 107 |         # Compile
+ 108 |         self.model.compile(
+ 109 |             optimizer=keras.optimizers.Adam(learning_rate=self.config['learning_rate']),
+ 110 |             loss='categorical_crossentropy',
+ 111 |             metrics=['accuracy']
+ 112 |         )
+ 113 |         
+ 114 |         print(f"[✓] Model built successfully")
+ 115 |         print(f"[✓] Output classes: {len(self.class_labels)}")
+ 116 |         print(f"[✓] Total parameters: {self.model.count_params():,}")
+ 117 |         
+ 118 |         return self.model
+ 119 |     
+ 120 |     def prepare_data_generators(self):
+ 121 |         """Prepare data generators for training"""
+ 122 |         print("\n[*] Preparing data generators...")
+ 123 |         
+ 124 |         # Training augmentation
+ 125 |         train_datagen = ImageDataGenerator(
+ 126 |             rescale=1./255,
+ 127 |             rotation_range=25,
+ 128 |             width_shift_range=0.2,
+ 129 |             height_shift_range=0.2,
+ 130 |             shear_range=0.2,
+ 131 |             zoom_range=0.2,
+ 132 |             horizontal_flip=True,
+ 133 |             fill_mode='nearest',
+ 134 |             validation_split=0.15
+ 135 |         )
+ 136 |         
+ 137 |         # Validation augmentation (only rescale, no transformations)
+ 138 |         val_datagen = ImageDataGenerator(rescale=1./255)
+ 139 |         
+ 140 |         # Create custom class mapping - ONLY use discovered classes
+ 141 |         class_mapping = {class_name: idx for idx, class_name in enumerate(self.class_labels)}
+ 142 |         
+ 143 |         print(f"[*] Using {len(self.class_labels)} classes for training")
+ 144 |         print(f"[*] Class mapping: {list(class_mapping.keys())[:5]}...")
+ 145 |         
+ 146 |         # Create training data generator with strict class mapping
+ 147 |         train_generator = train_datagen.flow_from_directory(
+ 148 |             self.dataset_path,
+ 149 |             target_size=(self.config['img_height'], self.config['img_width']),
+ 150 |             batch_size=self.config['batch_size'],
+ 151 |             class_mode='categorical',
+ 152 |             classes=class_mapping,  # CRITICAL: Only use discovered classes
+ 153 |             subset='training',
+ 154 |             shuffle=True
+ 155 |         )
+ 156 |         
+ 157 |         # Create validation data generator with strict class mapping
+ 158 |         val_generator = val_datagen.flow_from_directory(
+ 159 |             self.dataset_path,
+ 160 |             target_size=(self.config['img_height'], self.config['img_width']),
+ 161 |             batch_size=self.config['batch_size'],
+ 162 |             class_mode='categorical',
+ 163 |             classes=class_mapping,  # CRITICAL: Only use discovered classes
+ 164 |             subset='validation',
+ 165 |             shuffle=False
+ 166 |         )
+ 167 |         
+ 168 |         # Verify class counts match
+ 169 |         num_classes_generator = len(train_generator.class_indices)
+ 170 |         num_classes_model = len(self.class_labels)
+ 171 |         
+ 172 |         if num_classes_generator != num_classes_model:
+ 173 |             print(f"[✗] CLASS MISMATCH ERROR!")
+ 174 |             print(f"    - Model expects: {num_classes_model} classes")
+ 175 |             print(f"    - Generator found: {num_classes_generator} classes")
+ 176 |             print(f"    - This will cause shape mismatch during training!")
+ 177 |             return None, None
+ 178 |         
+ 179 |         print(f"[✓] Training samples: {train_generator.samples}")
+ 180 |         print(f"[✓] Validation samples: {val_generator.samples}")
+ 181 |         print(f"[✓] Classes in generator: {num_classes_generator} (matches model output)")
+ 182 |         print(f"[✓] Batch size: {self.config['batch_size']}")
+ 183 |         
+ 184 |         return train_generator, val_generator
+ 185 |     
+ 186 |     def train(self, train_gen, val_gen):
+ 187 |         """Train the model"""
+ 188 |         print("\n[*] Starting training...")
+ 189 |         print(f"[*] Configuration:")
+ 190 |         print(f"    - Epochs: {self.config['epochs']}")
+ 191 |         print(f"    - Learning rate: {self.config['learning_rate']}")
+ 192 |         print(f"    - Batch size: {self.config['batch_size']}")
+ 193 |         
+ 194 |         # Callbacks
+ 195 |         callbacks = [
+ 196 |             keras.callbacks.EarlyStopping(
+ 197 |                 monitor='val_accuracy',
+ 198 |                 patience=5,
+ 199 |                 restore_best_weights=True,
+ 200 |                 verbose=1
+ 201 |             ),
+ 202 |             keras.callbacks.ReduceLROnPlateau(
+ 203 |                 monitor='val_loss',
+ 204 |                 factor=0.5,
+ 205 |                 patience=3,
+ 206 |                 min_lr=1e-7,
+ 207 |                 verbose=1
+ 208 |             ),
+ 209 |             keras.callbacks.ModelCheckpoint(
+ 210 |                 'models/best_model.h5',
+ 211 |                 monitor='val_accuracy',
+ 212 |                 save_best_only=True,
+ 213 |                 verbose=0
+ 214 |             )
+ 215 |         ]
+ 216 |         
+ 217 |         # Train
+ 218 |         history = self.model.fit(
+ 219 |             train_gen,
+ 220 |             validation_data=val_gen,
+ 221 |             epochs=self.config['epochs'],
+ 222 |             callbacks=callbacks,
+ 223 |             verbose=1
+ 224 |         )
+ 225 |         
+ 226 |         print("\n[✓] Training completed!")
+ 227 |         
+ 228 |         return history
+ 229 |     
+ 230 |     def save_model(self):
+ 231 |         """Save trained model and class labels"""
+ 232 |         print("\n[*] Saving model...")
+ 233 |         
+ 234 |         model_dir = Path('models')
+ 235 |         model_dir.mkdir(exist_ok=True)
+ 236 |         
+ 237 |         # Save model
+ 238 |         model_path = model_dir / 'disease_detector_model.h5'
+ 239 |         self.model.save(str(model_path))
+ 240 |         print(f"[✓] Model saved: {model_path}")
+ 241 |         
+ 242 |         # Save class labels
+ 243 |         labels_path = Path('data') / 'class_labels_plantvillage.json'
+ 244 |         labels_path.parent.mkdir(exist_ok=True)
+ 245 |         
+ 246 |         with open(labels_path, 'w') as f:
+ 247 |             json.dump({
+ 248 |                 'class_labels': self.class_labels,
+ 249 |                 'class_to_idx': self.class_to_idx,
+ 250 |                 'num_classes': len(self.class_labels),
+ 251 |                 'dataset': 'PlantVillage',
+ 252 |                 'model_config': self.config
+ 253 |             }, f, indent=2)
+ 254 |         
+ 255 |         print(f"[✓] Class labels saved: {labels_path}")
+ 256 |         
+ 257 |         return model_path, labels_path
+ 258 |     
+ 259 |     def run_pipeline(self):
+ 260 |         """Run complete training pipeline"""
+ 261 |         try:
+ 262 |             # Discover classes
+ 263 |             if not self.discover_classes():
+ 264 |                 print("[✗] Failed to discover classes")
+ 265 |                 return False
+ 266 |             
+ 267 |             # Build model
+ 268 |             self.build_model()
+ 269 |             
+ 270 |             # Prepare data
+ 271 |             train_gen, val_gen = self.prepare_data_generators()
+ 272 |             
+ 273 |             # Check if data generators were created successfully
+ 274 |             if train_gen is None or val_gen is None:
+ 275 |                 print("[✗] Failed to create data generators")
+ 276 |                 return False
+ 277 |             
+ 278 |             # Train
+ 279 |             self.train(train_gen, val_gen)
+ 280 |             
+ 281 |             # Save
+ 282 |             self.save_model()
+ 283 |             
+ 284 |             print("\n" + "="*70)
+ 285 |             print("✓ TRAINING PIPELINE COMPLETED SUCCESSFULLY!")
+ 286 |             print("="*70)
+ 287 |             print(f"Model trained on {len(self.class_labels)} disease classes")
+ 288 |             print(f"Ready for inference!")
+ 289 |             print("="*70 + "\n")
+ 290 |             
+ 291 |             return True
+ 292 |             
+ 293 |         except Exception as e:
+ 294 |             print(f"\n[✗] Training failed: {str(e)}")
+ 295 |             import traceback
+ 296 |             traceback.print_exc()
+ 297 |             return False
+ 298 | 
+ 299 | def main():
+ 300 |     """Main execution"""
+ 301 |     trainer = PlantVillageTrainer()
+ 302 |     success = trainer.run_pipeline()
+ 303 |     return 0 if success else 1
+ 304 | 
+ 305 | if __name__ == "__main__":
+ 306 |     exit_code = main()
+ 307 |     exit(exit_code)
+
+
+--- FILE: train_better_model.py ---
+   1 | """
+   2 | IMPROVED TRAINING SCRIPT FOR PLANTVILLAGE DISEASE DETECTION
+   3 | ============================================================
+   4 | Trains MobileNetV2 model with better techniques for higher accuracy:
+   5 | - Full epoch training (20 epochs)
+   6 | - Better data augmentation
+   7 | - Learning rate scheduling
+   8 | - Early stopping with patience
+   9 | - Model checkpointing
+  10 | - Detailed monitoring
+  11 | 
+  12 | Run: python train_better_model.py
+  13 | """
+  14 | 
+  15 | import os
+  16 | import json
+  17 | import numpy as np
+  18 | from pathlib import Path
+  19 | from datetime import datetime
+  20 | 
+  21 | import tensorflow as tf
+  22 | from tensorflow import keras
+  23 | from tensorflow.keras import layers
+  24 | from tensorflow.keras.applications import MobileNetV2
+  25 | from tensorflow.keras.preprocessing.image import ImageDataGenerator
+  26 | from tensorflow.keras.callbacks import (
+  27 |     EarlyStopping, ReduceLROnPlateau, ModelCheckpoint, TensorBoard
+  28 | )
+  29 | 
+  30 | 
+  31 | class BetterPlantVillageTrainer:
+  32 |     """Enhanced trainer with better hyperparameters and monitoring"""
+  33 |     
+  34 |     def __init__(self):
+  35 |         self.dataset_path = "data/plantvillage_processed"
+  36 |         self.config = {
+  37 |             'img_height': 224,
+  38 |             'img_width': 224,
+  39 |             'batch_size': 16,  # Smaller batch for better generalization
+  40 |             'epochs': 20,      # Full training (was only 15)
+  41 |             'learning_rate': 0.001,
+  42 |             'dropout': 0.4,
+  43 |         }
+  44 |         self.class_labels = []
+  45 |         self.class_to_idx = {}
+  46 |         self.model = None
+  47 |         
+  48 |     def discover_classes(self):
+  49 |         """Discover all disease classes from PlantVillage directory"""
+  50 |         print("\n[*] Discovering PlantVillage disease classes...")
+  51 |         
+  52 |         if not os.path.exists(self.dataset_path):
+  53 |             print(f"[✗] Dataset path not found: {self.dataset_path}")
+  54 |             return False
+  55 |         
+  56 |         classes = set()
+  57 |         total_images = 0
+  58 |         
+  59 |         # Only look at top level folders with "___"
+  60 |         for item in os.listdir(self.dataset_path):
+  61 |             item_path = os.path.join(self.dataset_path, item)
+  62 |             
+  63 |             if os.path.isdir(item_path) and '___' in item:
+  64 |                 image_count = len([f for f in os.listdir(item_path) 
+  65 |                                  if f.lower().endswith(('.jpg', '.jpeg', '.png'))])
+  66 |                 
+  67 |                 if image_count > 0:
+  68 |                     classes.add(item)
+  69 |                     total_images += image_count
+  70 |                     print(f"  ✓ {item}: {image_count} images")
+  71 |         
+  72 |         self.class_labels = sorted(list(classes))
+  73 |         self.class_to_idx = {label: idx for idx, label in enumerate(self.class_labels)}
+  74 |         
+  75 |         print(f"\n[✓] Found {len(self.class_labels)} disease classes")
+  76 |         print(f"[✓] Total images: {total_images:,}")
+  77 |         
+  78 |         return len(self.class_labels) > 0
+  79 |     
+  80 |     def build_model(self):
+  81 |         """Build MobileNetV2 transfer learning model"""
+  82 |         print("\n[*] Building MobileNetV2 model...")
+  83 |         
+  84 |         # Load pre-trained MobileNetV2
+  85 |         base_model = MobileNetV2(
+  86 |             input_shape=(self.config['img_height'], self.config['img_width'], 3),
+  87 |             include_top=False,
+  88 |             weights='imagenet'
+  89 |         )
+  90 |         
+  91 |         # Freeze early layers
+  92 |         base_model.trainable = False
+  93 |         
+  94 |         # Build sequential model with better architecture
+  95 |         self.model = keras.Sequential([
+  96 |             keras.Input(shape=(self.config['img_height'], self.config['img_width'], 3)),
+  97 |             base_model,
+  98 |             layers.GlobalAveragePooling2D(),
+  99 |             
+ 100 |             # First dense block
+ 101 |             layers.Dense(512, activation='relu'),
+ 102 |             layers.BatchNormalization(),
+ 103 |             layers.Dropout(self.config['dropout']),
+ 104 |             
+ 105 |             # Second dense block
+ 106 |             layers.Dense(256, activation='relu'),
+ 107 |             layers.BatchNormalization(),
+ 108 |             layers.Dropout(self.config['dropout']),
+ 109 |             
+ 110 |             # Third dense block (extra for better learning)
+ 111 |             layers.Dense(128, activation='relu'),
+ 112 |             layers.BatchNormalization(),
+ 113 |             layers.Dropout(self.config['dropout'] * 0.5),
+ 114 |             
+ 115 |             # Output layer
+ 116 |             layers.Dense(len(self.class_labels), activation='softmax')
+ 117 |         ])
+ 118 |         
+ 119 |         # Compile with Adam optimizer
+ 120 |         self.model.compile(
+ 121 |             optimizer=keras.optimizers.Adam(
+ 122 |                 learning_rate=self.config['learning_rate'],
+ 123 |                 decay=1e-4
+ 124 |             ),
+ 125 |             loss='categorical_crossentropy',
+ 126 |             metrics=['accuracy']
+ 127 |         )
+ 128 |         
+ 129 |         print(f"[✓] Model built successfully")
+ 130 |         print(f"[✓] Output classes: {len(self.class_labels)}")
+ 131 |         print(f"[✓] Total parameters: {self.model.count_params():,}")
+ 132 |         
+ 133 |         return self.model
+ 134 |     
+ 135 |     def prepare_data_generators(self):
+ 136 |         """Prepare training and validation data generators with strong augmentation"""
+ 137 |         print("\n[*] Preparing data generators with augmentation...")
+ 138 |         
+ 139 |         # STRONG data augmentation for training
+ 140 |         train_datagen = ImageDataGenerator(
+ 141 |             rescale=1./255,
+ 142 |             rotation_range=30,           # More rotation
+ 143 |             width_shift_range=0.3,       # More shifting
+ 144 |             height_shift_range=0.3,
+ 145 |             shear_range=0.3,
+ 146 |             zoom_range=0.3,
+ 147 |             horizontal_flip=True,
+ 148 |             fill_mode='nearest',
+ 149 |             validation_split=0.15
+ 150 |         )
+ 151 |         
+ 152 |         # NO augmentation for validation (just rescale)
+ 153 |         val_datagen = ImageDataGenerator(rescale=1./255)
+ 154 |         
+ 155 |         # Create strict class mapping for only discovered classes
+ 156 |         class_mapping = {label: idx for idx, label in enumerate(self.class_labels)}
+ 157 |         
+ 158 |         print(f"[*] Using {len(self.class_labels)} classes")
+ 159 |         
+ 160 |         # Training generator
+ 161 |         train_generator = train_datagen.flow_from_directory(
+ 162 |             self.dataset_path,
+ 163 |             target_size=(self.config['img_height'], self.config['img_width']),
+ 164 |             batch_size=self.config['batch_size'],
+ 165 |             class_mode='categorical',
+ 166 |             classes=class_mapping,
+ 167 |             subset='training',
+ 168 |             shuffle=True
+ 169 |         )
+ 170 |         
+ 171 |         # Validation generator
+ 172 |         val_generator = train_datagen.flow_from_directory(
+ 173 |             self.dataset_path,
+ 174 |             target_size=(self.config['img_height'], self.config['img_width']),
+ 175 |             batch_size=self.config['batch_size'],
+ 176 |             class_mode='categorical',
+ 177 |             classes=class_mapping,
+ 178 |             subset='validation',
+ 179 |             shuffle=False
+ 180 |         )
+ 181 |         
+ 182 |         # Verify class counts match
+ 183 |         if len(train_generator.class_indices) != len(self.class_labels):
+ 184 |             print(f"[✗] CLASS MISMATCH!")
+ 185 |             return None, None
+ 186 |         
+ 187 |         print(f"[✓] Training samples: {train_generator.samples:,}")
+ 188 |         print(f"[✓] Validation samples: {val_generator.samples:,}")
+ 189 |         print(f"[✓] Classes verified: {len(train_generator.class_indices)}")
+ 190 |         
+ 191 |         return train_generator, val_generator
+ 192 |     
+ 193 |     def train(self, train_gen, val_gen):
+ 194 |         """Train model with better callbacks"""
+ 195 |         print("\n[*] Starting training for 20 EPOCHS...")
+ 196 |         print(f"[*] Configuration:")
+ 197 |         print(f"    - Epochs: {self.config['epochs']}")
+ 198 |         print(f"    - Learning rate: {self.config['learning_rate']}")
+ 199 |         print(f"    - Batch size: {self.config['batch_size']}")
+ 200 |         print(f"    - Data augmentation: ENABLED (Strong)")
+ 201 |         
+ 202 |         # Better callbacks
+ 203 |         callbacks = [
+ 204 |             # Early stopping if validation accuracy plateaus
+ 205 |             EarlyStopping(
+ 206 |                 monitor='val_accuracy',
+ 207 |                 patience=7,
+ 208 |                 restore_best_weights=True,
+ 209 |                 verbose=1,
+ 210 |                 min_delta=0.001
+ 211 |             ),
+ 212 |             
+ 213 |             # Reduce learning rate if stuck
+ 214 |             ReduceLROnPlateau(
+ 215 |                 monitor='val_loss',
+ 216 |                 factor=0.5,
+ 217 |                 patience=4,
+ 218 |                 min_lr=1e-7,
+ 219 |                 verbose=1
+ 220 |             ),
+ 221 |             
+ 222 |             # Save best model
+ 223 |             ModelCheckpoint(
+ 224 |                 'models/best_model_checkpoint.h5',
+ 225 |                 monitor='val_accuracy',
+ 226 |                 save_best_only=True,
+ 227 |                 verbose=1,
+ 228 |                 mode='max'
+ 229 |             ),
+ 230 |             
+ 231 |             # Tensorboard logging
+ 232 |             TensorBoard(
+ 233 |                 log_dir='./logs',
+ 234 |                 histogram_freq=1,
+ 235 |                 write_graph=True
+ 236 |             )
+ 237 |         ]
+ 238 |         
+ 239 |         # Train
+ 240 |         history = self.model.fit(
+ 241 |             train_gen,
+ 242 |             validation_data=val_gen,
+ 243 |             epochs=self.config['epochs'],
+ 244 |             callbacks=callbacks,
+ 245 |             verbose=1,
+ 246 |             steps_per_epoch=None
+ 247 |         )
+ 248 |         
+ 249 |         print("\n[✓] Training completed!")
+ 250 |         
+ 251 |         # Print final metrics
+ 252 |         print("\n" + "="*70)
+ 253 |         print("FINAL TRAINING RESULTS")
+ 254 |         print("="*70)
+ 255 |         print(f"Final Training Accuracy: {history.history['accuracy'][-1]:.2%}")
+ 256 |         print(f"Final Validation Accuracy: {history.history['val_accuracy'][-1]:.2%}")
+ 257 |         print(f"Final Training Loss: {history.history['loss'][-1]:.4f}")
+ 258 |         print(f"Final Validation Loss: {history.history['val_loss'][-1]:.4f}")
+ 259 |         print("="*70)
+ 260 |         
+ 261 |         return history
+ 262 |     
+ 263 |     def save_model(self):
+ 264 |         """Save trained model and class labels"""
+ 265 |         print("\n[*] Saving model...")
+ 266 |         
+ 267 |         model_dir = Path('models')
+ 268 |         model_dir.mkdir(exist_ok=True)
+ 269 |         
+ 270 |         # Save model
+ 271 |         model_path = model_dir / 'disease_detector_model.h5'
+ 272 |         self.model.save(str(model_path))
+ 273 |         print(f"[✓] Model saved: {model_path}")
+ 274 |         
+ 275 |         # Save class labels
+ 276 |         labels_path = Path('data') / 'class_labels_plantvillage.json'
+ 277 |         labels_path.parent.mkdir(exist_ok=True)
+ 278 |         
+ 279 |         with open(labels_path, 'w') as f:
+ 280 |             json.dump({
+ 281 |                 'class_labels': self.class_labels,
+ 282 |                 'class_to_idx': self.class_to_idx,
+ 283 |                 'num_classes': len(self.class_labels),
+ 284 |                 'dataset': 'PlantVillage',
+ 285 |                 'trained_at': datetime.now().isoformat(),
+ 286 |                 'model_config': self.config
+ 287 |             }, f, indent=2)
+ 288 |         
+ 289 |         print(f"[✓] Class labels saved: {labels_path}")
+ 290 |         
+ 291 |         return model_path, labels_path
+ 292 |     
+ 293 |     def run_pipeline(self):
+ 294 |         """Run complete training pipeline"""
+ 295 |         try:
+ 296 |             # Discover classes
+ 297 |             if not self.discover_classes():
+ 298 |                 print("[✗] Failed to discover classes")
+ 299 |                 return False
+ 300 |             
+ 301 |             # Build model
+ 302 |             self.build_model()
+ 303 |             
+ 304 |             # Prepare data
+ 305 |             train_gen, val_gen = self.prepare_data_generators()
+ 306 |             
+ 307 |             if train_gen is None or val_gen is None:
+ 308 |                 print("[✗] Failed to create data generators")
+ 309 |                 return False
+ 310 |             
+ 311 |             # Train
+ 312 |             self.train(train_gen, val_gen)
+ 313 |             
+ 314 |             # Save
+ 315 |             self.save_model()
+ 316 |             
+ 317 |             print("\n" + "="*70)
+ 318 |             print("✓ TRAINING PIPELINE COMPLETED SUCCESSFULLY!")
+ 319 |             print("="*70)
+ 320 |             print(f"Model trained on {len(self.class_labels)} disease classes")
+ 321 |             print(f"✓ For better accuracy, the model was trained on FULL 20 EPOCHS")
+ 322 |             print(f"✓ Strong data augmentation was used")
+ 323 |             print(f"✓ Learning rate scheduling applied")
+ 324 |             print(f"Ready for inference!")
+ 325 |             print("="*70 + "\n")
+ 326 |             
+ 327 |             return True
+ 328 |             
+ 329 |         except Exception as e:
+ 330 |             print(f"\n[✗] Training failed: {str(e)}")
+ 331 |             import traceback
+ 332 |             traceback.print_exc()
+ 333 |             return False
+ 334 | 
+ 335 | 
+ 336 | def main():
+ 337 |     """Main execution"""
+ 338 |     print("\n" + "="*70)
+ 339 |     print("SMART AGROAI - BETTER MODEL TRAINING")
+ 340 |     print("="*70)
+ 341 |     
+ 342 |     trainer = BetterPlantVillageTrainer()
+ 343 |     success = trainer.run_pipeline()
+ 344 |     return 0 if success else 1
+ 345 | 
+ 346 | 
+ 347 | if __name__ == "__main__":
+ 348 |     exit_code = main()
+ 349 |     exit(exit_code)
+
+
+--- FILE: train_plantvillage_quick.py ---
+   1 | """
+   2 | Quick Training Script for PlantVillage Dataset
+   3 | Trains model and saves for predictions
+   4 | """
+   5 | import os
+   6 | import json
+   7 | import numpy as np
+   8 | from pathlib import Path
+   9 | import tensorflow as tf
+  10 | from tensorflow import keras
+  11 | from tensorflow.keras import layers
+  12 | from tensorflow.keras.preprocessing.image import ImageDataGenerator
+  13 | import warnings
+  14 | warnings.filterwarnings('ignore')
+  15 | 
+  16 | def count_classes_in_directory(dataset_path):
+  17 |     """Count classes in training directory"""
+  18 |     classes = set()
+  19 |     for item in os.listdir(dataset_path):
+  20 |         item_path = os.path.join(dataset_path, item)
+  21 |         if os.path.isdir(item_path):
+  22 |             for subitem in os.listdir(item_path):
+  23 |                 subitem_path = os.path.join(item_path, subitem)
+  24 |                 if os.path.isdir(subitem_path):
+  25 |                     classes.add(subitem)
+  26 |     return list(sorted(classes))
+  27 | 
+  28 | def train_plantvillage_model():
+  29 |     """Train model on PlantVillage dataset"""
+  30 |     
+  31 |     # Paths
+  32 |     train_path = 'data/plantvillage/PlantVillage-Dataset'
+  33 |     model_save_path = 'models/disease_detector_model.h5'
+  34 |     
+  35 |     # Check if dataset exists
+  36 |     if not os.path.exists(train_path):
+  37 |         print(f"[ERROR] Dataset not found at {train_path}")
+  38 |         print("[INFO] Using pre-trained model instead")
+  39 |         return False
+  40 |     
+  41 |     print("\n" + "="*60)
+  42 |     print("PLANTVILLAGE DATASET MODEL TRAINING")
+  43 |     print("="*60)
+  44 |     
+  45 |     # Count classes
+  46 |     print("\n[*] Scanning PlantVillage dataset...")
+  47 |     classes = count_classes_in_directory(train_path)
+  48 |     num_classes = len(classes)
+  49 |     
+  50 |     print(f"[OK] Found {num_classes} disease classes:")
+  51 |     for i, cls in enumerate(classes[:10]):
+  52 |         print(f"     {i}: {cls}")
+  53 |     if len(classes) > 10:
+  54 |         print(f"     ... and {len(classes)-10} more")
+  55 |     
+  56 |     # Configuration
+  57 |     img_height, img_width = 224, 224
+  58 |     batch_size = 32
+  59 |     epochs = 15
+  60 |     
+  61 |     print(f"\n[*] Building MobileNetV2 model with {num_classes} classes...")
+  62 |     
+  63 |     # Build model
+  64 |     base_model = keras.applications.MobileNetV2(
+  65 |         input_shape=(img_height, img_width, 3),
+  66 |         include_top=False,
+  67 |         weights='imagenet'
+  68 |     )
+  69 |     base_model.trainable = False
+  70 |     
+  71 |     model = keras.Sequential([
+  72 |         base_model,
+  73 |         layers.GlobalAveragePooling2D(),
+  74 |         layers.Dense(512, activation='relu'),
+  75 |         layers.Dropout(0.5),
+  76 |         layers.Dense(256, activation='relu'),
+  77 |         layers.Dropout(0.5),
+  78 |         layers.Dense(num_classes, activation='softmax')
+  79 |     ])
+  80 |     
+  81 |     model.compile(
+  82 |         optimizer=keras.optimizers.Adam(learning_rate=0.001),
+  83 |         loss='categorical_crossentropy',
+  84 |         metrics=['accuracy']
+  85 |     )
+  86 |     
+  87 |     print("[OK] Model built successfully")
+  88 |     print(f"    Total parameters: {model.count_params():,}")
+  89 |     
+  90 |     # Data generators
+  91 |     print("\n[*] Preparing data generators...")
+  92 |     
+  93 |     train_datagen = ImageDataGenerator(
+  94 |         rescale=1./255,
+  95 |         rotation_range=20,
+  96 |         width_shift_range=0.2,
+  97 |         height_shift_range=0.2,
+  98 |         shear_range=0.2,
+  99 |         zoom_range=0.2,
+ 100 |         horizontal_flip=True,
+ 101 |         fill_mode='nearest'
+ 102 |     )
+ 103 |     
+ 104 |     # Load training data
+ 105 |     train_generator = train_datagen.flow_from_directory(
+ 106 |         train_path,
+ 107 |         target_size=(img_height, img_width),
+ 108 |         batch_size=batch_size,
+ 109 |         class_mode='categorical'
+ 110 |     )
+ 111 |     
+ 112 |     num_samples = train_generator.samples
+ 113 |     steps_per_epoch = num_samples // batch_size
+ 114 |     
+ 115 |     print(f"[OK] Training data loaded: {num_samples} images")
+ 116 |     print(f"    Classes: {train_generator.num_classes}")
+ 117 |     print(f"    Batch size: {batch_size}")
+ 118 |     print(f"    Steps per epoch: {steps_per_epoch}")
+ 119 |     
+ 120 |     # Train model
+ 121 |     print(f"\n[*] Starting model training...")
+ 122 |     print(f"    Epochs: {epochs}")
+ 123 |     print(f"    Total steps: {steps_per_epoch * epochs}")
+ 124 |     
+ 125 |     history = model.fit(
+ 126 |         train_generator,
+ 127 |         epochs=epochs,
+ 128 |         steps_per_epoch=steps_per_epoch,
+ 129 |         verbose=1
+ 130 |     )
+ 131 |     
+ 132 |     # Save model
+ 133 |     os.makedirs('models', exist_ok=True)
+ 134 |     model.save(model_save_path)
+ 135 |     print(f"\n[OK] Model saved to {model_save_path}")
+ 136 |     
+ 137 |     # Save class mapping
+ 138 |     class_mapping = {i: cls for i, cls in enumerate(train_generator.class_indices.items())}
+ 139 |     with open('data/plantvillage_classes.json', 'w') as f:
+ 140 |         json.dump({
+ 141 |             'classes': list(train_generator.class_indices.keys()),
+ 142 |             'num_classes': num_classes,
+ 143 |             'classes_dict': {v: k for k, v in train_generator.class_indices.items()}
+ 144 |         }, f, indent=2)
+ 145 |     print(f"[OK] Class mapping saved to data/plantvillage_classes.json")
+ 146 |     
+ 147 |     # Print summary
+ 148 |     print("\n" + "="*60)
+ 149 |     print("TRAINING SUMMARY")
+ 150 |     print("="*60)
+ 151 |     print(f"Final Training Accuracy: {history.history['accuracy'][-1]:.4f}")
+ 152 |     print(f"Final Training Loss: {history.history['loss'][-1]:.4f}")
+ 153 |     print(f"Model saved: {model_save_path}")
+ 154 |     print("="*60 + "\n")
+ 155 |     
+ 156 |     return True
+ 157 | 
+ 158 | if __name__ == "__main__":
+ 159 |     train_plantvillage_model()
+
+

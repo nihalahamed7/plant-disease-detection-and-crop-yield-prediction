@@ -1,0 +1,624 @@
+CATEGORY: Testing and Inference
+================================================================================
+
+--- FILE: test_disease_detection.py ---
+   1 | """
+   2 | Diagnostic Script for PlantVillage Disease Detection
+   3 | Tests if model is working and provides sample test images
+   4 | """
+   5 | 
+   6 | import os
+   7 | import json
+   8 | from pathlib import Path
+   9 | import shutil
+  10 | 
+  11 | def check_model_status():
+  12 |     """Check if the disease detection model exists and is properly configured."""
+  13 |     print("\n" + "="*70)
+  14 |     print("🔍 MODEL STATUS CHECK")
+  15 |     print("="*70)
+  16 |     
+  17 |     model_path = Path("models/disease_detector_model.h5")
+  18 |     if model_path.exists():
+  19 |         size_mb = model_path.stat().st_size / (1024 * 1024)
+  20 |         print(f"✅ Model found: {model_path} ({size_mb:.1f} MB)")
+  21 |     else:
+  22 |         print(f"❌ Model NOT found: {model_path}")
+  23 |         print("   → Model needs to be trained first!")
+  24 |         return False
+  25 |     
+  26 |     return True
+  27 | 
+  28 | def check_config():
+  29 |     """Check if PlantVillage config is properly loaded."""
+  30 |     print("\n" + "="*70)
+  31 |     print("📋 CONFIGURATION CHECK")
+  32 |     print("="*70)
+  33 |     
+  34 |     config_path = Path("data/disease_config_plantvillage.json")
+  35 |     if config_path.exists():
+  36 |         with open(config_path, 'r') as f:
+  37 |             config = json.load(f)
+  38 |         
+  39 |         crops = list(config.get("crops", {}).keys())
+  40 |         total_diseases = config.get("total_diseases", 0)
+  41 |         
+  42 |         print(f"✅ Config found: {config_path}")
+  43 |         print(f"   → Total crops: {len(crops)}")
+  44 |         print(f"   → Total diseases: {total_diseases}")
+  45 |         print(f"   → Crops: {', '.join(crops)}")
+  46 |         return True
+  47 |     else:
+  48 |         print(f"❌ Config NOT found: {config_path}")
+  49 |         return False
+  50 | 
+  51 | def get_sample_images():
+  52 |     """Find and list sample images from PlantVillage dataset."""
+  53 |     print("\n" + "="*70)
+  54 |     print("📸 SAMPLE IMAGES FROM PLANTVILLAGE DATASET")
+  55 |     print("="*70)
+  56 |     
+  57 |     data_dir = Path("data/plantvillage_processed")
+  58 |     if not data_dir.exists():
+  59 |         print(f"❌ PlantVillage data directory not found: {data_dir}")
+  60 |         return []
+  61 |     
+  62 |     samples = []
+  63 |     for crop_dir in sorted(data_dir.iterdir()):
+  64 |         if not crop_dir.is_dir():
+  65 |             continue
+  66 |         
+  67 |         # Skip plain crop folders, focus on disease folders
+  68 |         if "___" not in crop_dir.name:
+  69 |             continue
+  70 |         
+  71 |         # Find images in this disease folder
+  72 |         images = list(crop_dir.glob("*.jpg")) + list(crop_dir.glob("*.JPG")) + list(crop_dir.glob("*.png"))
+  73 |         
+  74 |         if images and len(samples) < 10:  # Get first 10 samples
+  75 |             sample_image = images[0]
+  76 |             samples.append({
+  77 |                 'disease': crop_dir.name,
+  78 |                 'path': str(sample_image),
+  79 |                 'count': len(images)
+  80 |             })
+  81 |             print(f"✅ {crop_dir.name}")
+  82 |             print(f"   → Sample: {sample_image.name}")
+  83 |             print(f"   → Total images: {len(images)}")
+  84 |     
+  85 |     return samples
+  86 | 
+  87 | def copy_test_images():
+  88 |     """Copy sample test images to a test folder for easy access."""
+  89 |     print("\n" + "="*70)
+  90 |     print("📁 CREATING TEST IMAGE FOLDER")
+  91 |     print("="*70)
+  92 |     
+  93 |     test_folder = Path("test_images")
+  94 |     test_folder.mkdir(exist_ok=True)
+  95 |     
+  96 |     data_dir = Path("data/plantvillage_processed")
+  97 |     if not data_dir.exists():
+  98 |         print("❌ PlantVillage data not found")
+  99 |         return
+ 100 |     
+ 101 |     count = 0
+ 102 |     for crop_dir in sorted(data_dir.iterdir()):
+ 103 |         if not crop_dir.is_dir() or "___" not in crop_dir.name:
+ 104 |             continue
+ 105 |         
+ 106 |         images = list(crop_dir.glob("*.jpg")) + list(crop_dir.glob("*.JPG")) + list(crop_dir.glob("*.png"))
+ 107 |         
+ 108 |         if images:
+ 109 |             # Copy first image from each disease
+ 110 |             src = images[0]
+ 111 |             dst_name = f"{crop_dir.name}_sample.jpg"
+ 112 |             dst = test_folder / dst_name
+ 113 |             
+ 114 |             shutil.copy2(src, dst)
+ 115 |             print(f"✅ Copied: {dst_name}")
+ 116 |             count += 1
+ 117 |     
+ 118 |     print(f"\n✅ Created {count} test images in: {test_folder}/")
+ 119 |     print("   → Use these images to test the disease detection!")
+ 120 |     return test_folder
+ 121 | 
+ 122 | def provide_instructions():
+ 123 |     """Provide instructions for testing."""
+ 124 |     print("\n" + "="*70)
+ 125 |     print("📖 INSTRUCTIONS TO FIX 'UNKNOWN' CROP TYPE")
+ 126 |     print("="*70)
+ 127 |     
+ 128 |     print("""
+ 129 | 1. ISSUE: Model is not trained with PlantVillage data
+ 130 |    → The model needs to be trained first to recognize diseases
+ 131 |    
+ 132 | 2. SOLUTION OPTIONS:
+ 133 |    
+ 134 |    Option A: Train the model (RECOMMENDED)
+ 135 |    ─────────────────────────────────────────
+ 136 |    Run: python training/train_disease_detector_plantvillage.py
+ 137 |    
+ 138 |    This will:
+ 139 |    • Load PlantVillage dataset from data/plantvillage_train/
+ 140 |    • Train MobileNetV2 with transfer learning
+ 141 |    • Save the trained model to models/disease_detector_model.h5
+ 142 |    • Enable proper disease and crop detection
+ 143 |    
+ 144 |    Option B: Use a pre-trained model
+ 145 |    ─────────────────────────────────
+ 146 |    If you have a pre-trained PlantVillage model:
+ 147 |    • Place it in: models/disease_detector_model.h5
+ 148 |    • The app will automatically use it
+ 149 |    
+ 150 | 3. AFTER TRAINING:
+ 151 |    • Restart the Streamlit app
+ 152 |    • Upload test images from test_images/ folder
+ 153 |    • Crop type will now show correctly!
+ 154 | 
+ 155 | 4. TEST WITH SAMPLE IMAGES:
+ 156 |    • Check the test_images/ folder
+ 157 |    • Try uploading any of these images
+ 158 |    • The crop type and disease will be detected
+ 159 |     """)
+ 160 | 
+ 161 | # Main execution
+ 162 | if __name__ == "__main__":
+ 163 |     print("\n🌾 SMART AGROAI - DIAGNOSTIC REPORT")
+ 164 |     print("="*70)
+ 165 |     
+ 166 |     # Run checks
+ 167 |     model_ok = check_model_status()
+ 168 |     config_ok = check_config()
+ 169 |     samples = get_sample_images()
+ 170 |     
+ 171 |     # Copy test images
+ 172 |     test_folder = copy_test_images()
+ 173 |     
+ 174 |     # Provide instructions
+ 175 |     provide_instructions()
+ 176 |     
+ 177 |     # Summary
+ 178 |     print("\n" + "="*70)
+ 179 |     print("📊 SUMMARY")
+ 180 |     print("="*70)
+ 181 |     
+ 182 |     if not model_ok:
+ 183 |         print("⚠️  Model is missing - Need to train or provide pre-trained model")
+ 184 |         print("\nTo train the model, run:")
+ 185 |         print("   python training/train_disease_detector_plantvillage.py")
+ 186 |     else:
+ 187 |         print("✅ Model exists")
+ 188 |     
+ 189 |     if config_ok:
+ 190 |         print("✅ Configuration is proper")
+ 191 |     else:
+ 192 |         print("❌ Configuration missing")
+ 193 |     
+ 194 |     if test_folder:
+ 195 |         print(f"✅ Test images ready in {test_folder}/")
+ 196 |     
+ 197 |     print("\n" + "="*70)
+
+
+--- FILE: minorfile.py ---
+   1 | """
+   2 | Fix for PlantVillage Crop Detection
+   3 | Properly extracts crop type from disease class labels
+   4 | Author: Smart AgroAI Team
+   5 | """
+   6 | 
+   7 | import json
+   8 | from pathlib import Path
+   9 | 
+  10 | def create_disease_config_plantvillage():
+  11 |     """Create complete PlantVillage disease configuration with all crops and diseases."""
+  12 |     
+  13 |     config = {
+  14 |         "dataset": "PlantVillage Dataset",
+  15 |         "total_crops": 14,
+  16 |         "total_diseases": 38,
+  17 |         "description": "Complete PlantVillage dataset mapping with all crops and diseases",
+  18 |         "crops": {
+  19 |             "Apple": {
+  20 |                 "id": 0,
+  21 |                 "scientific_name": "Malus domestica",
+  22 |                 "diseases": {
+  23 |                     "Apple___Apple_scab": {"id": 0, "severity": "High", "type": "fungal"},
+  24 |                     "Apple___Black_rot": {"id": 1, "severity": "High", "type": "fungal"},
+  25 |                     "Apple___Cedar_apple_rust": {"id": 2, "severity": "Medium", "type": "fungal"},
+  26 |                     "Apple___healthy": {"id": 3, "severity": "None", "type": "healthy"}
+  27 |                 }
+  28 |             },
+  29 |             "Blueberry": {
+  30 |                 "id": 1,
+  31 |                 "scientific_name": "Vaccinium corymbosum",
+  32 |                 "diseases": {
+  33 |                     "Blueberry___healthy": {"id": 4, "severity": "None", "type": "healthy"}
+  34 |                 }
+  35 |             },
+  36 |             "Cherry": {
+  37 |                 "id": 2,
+  38 |                 "scientific_name": "Prunus avium",
+  39 |                 "diseases": {
+  40 |                     "Cherry_(including_sour)___Powdery_mildew": {"id": 5, "severity": "Medium", "type": "fungal"},
+  41 |                     "Cherry_(including_sour)___healthy": {"id": 6, "severity": "None", "type": "healthy"}
+  42 |                 }
+  43 |             },
+  44 |             "Corn": {
+  45 |                 "id": 3,
+  46 |                 "scientific_name": "Zea mays",
+  47 |                 "diseases": {
+  48 |                     "Corn_(maize)___Cercospora_leaf_spot_Gray_leaf_spot": {"id": 7, "severity": "High", "type": "fungal"},
+  49 |                     "Corn_(maize)___Common_rust": {"id": 8, "severity": "Medium", "type": "fungal"},
+  50 |                     "Corn_(maize)___Northern_Leaf_Blight": {"id": 9, "severity": "High", "type": "fungal"},
+  51 |                     "Corn_(maize)___healthy": {"id": 10, "severity": "None", "type": "healthy"}
+  52 |                 }
+  53 |             },
+  54 |             "Grape": {
+  55 |                 "id": 4,
+  56 |                 "scientific_name": "Vitis vinifera",
+  57 |                 "diseases": {
+  58 |                     "Grape___Black_rot": {"id": 11, "severity": "High", "type": "fungal"},
+  59 |                     "Grape___Esca_(Black_Measles)": {"id": 12, "severity": "Critical", "type": "fungal"},
+  60 |                     "Grape___Leaf_blight_(Isariopsis_Leaf_Spot)": {"id": 13, "severity": "High", "type": "fungal"},
+  61 |                     "Grape___healthy": {"id": 14, "severity": "None", "type": "healthy"}
+  62 |                 }
+  63 |             },
+  64 |             "Orange": {
+  65 |                 "id": 5,
+  66 |                 "scientific_name": "Citrus sinensis",
+  67 |                 "diseases": {
+  68 |                     "Orange___Haunglongbing_(Citrus_greening)": {"id": 15, "severity": "Critical", "type": "bacterial"}
+  69 |                 }
+  70 |             },
+  71 |             "Peach": {
+  72 |                 "id": 6,
+  73 |                 "scientific_name": "Prunus persica",
+  74 |                 "diseases": {
+  75 |                     "Peach___Bacterial_spot": {"id": 16, "severity": "Medium", "type": "bacterial"},
+  76 |                     "Peach___healthy": {"id": 17, "severity": "None", "type": "healthy"}
+  77 |                 }
+  78 |             },
+  79 |             "Pepper": {
+  80 |                 "id": 7,
+  81 |                 "scientific_name": "Capsicum annuum",
+  82 |                 "diseases": {
+  83 |                     "Pepper,_bell___Bacterial_spot": {"id": 18, "severity": "Medium", "type": "bacterial"},
+  84 |                     "Pepper,_bell___healthy": {"id": 19, "severity": "None", "type": "healthy"}
+  85 |                 }
+  86 |             },
+  87 |             "Potato": {
+  88 |                 "id": 8,
+  89 |                 "scientific_name": "Solanum tuberosum",
+  90 |                 "diseases": {
+  91 |                     "Potato___Early_blight": {"id": 20, "severity": "High", "type": "fungal"},
+  92 |                     "Potato___Late_blight": {"id": 21, "severity": "Critical", "type": "fungal"},
+  93 |                     "Potato___healthy": {"id": 22, "severity": "None", "type": "healthy"}
+  94 |                 }
+  95 |             },
+  96 |             "Raspberry": {
+  97 |                 "id": 9,
+  98 |                 "scientific_name": "Rubus idaeus",
+  99 |                 "diseases": {
+ 100 |                     "Raspberry___healthy": {"id": 23, "severity": "None", "type": "healthy"}
+ 101 |                 }
+ 102 |             },
+ 103 |             "Soybean": {
+ 104 |                 "id": 10,
+ 105 |                 "scientific_name": "Glycine max",
+ 106 |                 "diseases": {
+ 107 |                     "Soybean___healthy": {"id": 24, "severity": "None", "type": "healthy"}
+ 108 |                 }
+ 109 |             },
+ 110 |             "Squash": {
+ 111 |                 "id": 11,
+ 112 |                 "scientific_name": "Cucurbita maxima",
+ 113 |                 "diseases": {
+ 114 |                     "Squash___Powdery_mildew": {"id": 25, "severity": "Medium", "type": "fungal"}
+ 115 |                 }
+ 116 |             },
+ 117 |             "Strawberry": {
+ 118 |                 "id": 12,
+ 119 |                 "scientific_name": "Fragaria ananassa",
+ 120 |                 "diseases": {
+ 121 |                     "Strawberry___Leaf_scorch": {"id": 26, "severity": "Medium", "type": "fungal"},
+ 122 |                     "Strawberry___healthy": {"id": 27, "severity": "None", "type": "healthy"}
+ 123 |                 }
+ 124 |             },
+ 125 |             "Tomato": {
+ 126 |                 "id": 13,
+ 127 |                 "scientific_name": "Solanum lycopersicum",
+ 128 |                 "diseases": {
+ 129 |                     "Tomato___Bacterial_spot": {"id": 28, "severity": "Medium", "type": "bacterial"},
+ 130 |                     "Tomato___Early_blight": {"id": 29, "severity": "High", "type": "fungal"},
+ 131 |                     "Tomato___Late_blight": {"id": 30, "severity": "Critical", "type": "fungal"},
+ 132 |                     "Tomato___Leaf_Mold": {"id": 31, "severity": "Medium", "type": "fungal"},
+ 133 |                     "Tomato___Septoria_leaf_spot": {"id": 32, "severity": "Medium", "type": "fungal"},
+ 134 |                     "Tomato___Spider_mites_Two-spotted_spider_mite": {"id": 33, "severity": "High", "type": "pest"},
+ 135 |                     "Tomato___Target_Spot": {"id": 34, "severity": "Medium", "type": "fungal"},
+ 136 |                     "Tomato___Tomato_mosaic_virus": {"id": 35, "severity": "High", "type": "viral"},
+ 137 |                     "Tomato___Tomato_Yellow_Leaf_Curl_Virus": {"id": 36, "severity": "High", "type": "viral"},
+ 138 |                     "Tomato___healthy": {"id": 37, "severity": "None", "type": "healthy"}
+ 139 |                 }
+ 140 |             }
+ 141 |         }
+ 142 |     }
+ 143 |     
+ 144 |     return config
+ 145 | 
+ 146 | def save_config(config, output_path="data/disease_config_plantvillage.json"):
+ 147 |     """Save configuration to JSON file."""
+ 148 |     Path(output_path).parent.mkdir(parents=True, exist_ok=True)
+ 149 |     with open(output_path, 'w') as f:
+ 150 |         json.dump(config, f, indent=2)
+ 151 |     print(f"✅ Configuration saved to {output_path}")
+ 152 | 
+ 153 | def extract_crop_from_disease(disease_name, config):
+ 154 |     """
+ 155 |     Extract crop type from PlantVillage disease class name.
+ 156 |     
+ 157 |     PlantVillage format: "Crop___Disease" or "Crop_(modifier)___Disease"
+ 158 |     Examples:
+ 159 |         - "Tomato___Early_blight" -> "Tomato"
+ 160 |         - "Corn_(maize)___Common_rust" -> "Corn"
+ 161 |         - "Pepper,_bell___Bacterial_spot" -> "Pepper"
+ 162 |     """
+ 163 |     
+ 164 |     if not isinstance(disease_name, str):
+ 165 |         return "Unknown"
+ 166 |     
+ 167 |     # Handle PlantVillage format with ___
+ 168 |     if "___" in disease_name:
+ 169 |         crop_part = disease_name.split("___")[0]
+ 170 |         
+ 171 |         # Remove modifiers
+ 172 |         crop_part = crop_part.replace("_(maize)", "").replace(",_bell", "").replace("_(including_sour)", "")
+ 173 |         
+ 174 |         # Match against config crops
+ 175 |         for crop in config.get("crops", {}).keys():
+ 176 |             if crop.lower() == crop_part.lower() or crop_part.lower() in crop.lower():
+ 177 |                 return crop
+ 178 |     
+ 179 |     # Fallback: search through all crops for exact match
+ 180 |     for crop, crop_data in config.get("crops", {}).items():
+ 181 |         if disease_name in crop_data.get("diseases", {}):
+ 182 |             return crop
+ 183 |     
+ 184 |     return "Unknown"
+ 185 | 
+ 186 | def get_disease_severity(disease_name, crop_name, config):
+ 187 |     """Get severity level for detected disease."""
+ 188 |     try:
+ 189 |         return config["crops"][crop_name]["diseases"][disease_name].get("severity", "Unknown")
+ 190 |     except:
+ 191 |         return "Unknown"
+ 192 | 
+ 193 | # Main execution
+ 194 | if __name__ == "__main__":
+ 195 |     print("🌾 Smart AgroAI - PlantVillage Configuration Setup")
+ 196 |     print("=" * 60)
+ 197 |     
+ 198 |     # Create configuration
+ 199 |     print("\n[*] Creating PlantVillage disease configuration...")
+ 200 |     config = create_disease_config_plantvillage()
+ 201 |     print(f"✅ Created config with {config['total_crops']} crops and {config['total_diseases']} diseases")
+ 202 |     
+ 203 |     # Save configuration
+ 204 |     print("\n[*] Saving configuration file...")
+ 205 |     save_config(config)
+ 206 |     
+ 207 |     # Test crop extraction
+ 208 |     print("\n[*] Testing crop extraction...")
+ 209 |     test_diseases = [
+ 210 |         "Tomato___Early_blight",
+ 211 |         "Corn_(maize)___Common_rust",
+ 212 |         "Pepper,_bell___Bacterial_spot",
+ 213 |         "Apple___Apple_scab",
+ 214 |         "Potato___Late_blight"
+ 215 |     ]
+ 216 |     
+ 217 |     for disease in test_diseases:
+ 218 |         crop = extract_crop_from_disease(disease, config)
+ 219 |         severity = get_disease_severity(disease, crop, config)
+ 220 |         print(f"  {disease} -> Crop: {crop}, Severity: {severity}")
+ 221 |     
+ 222 |     print("\n" + "=" * 60)
+ 223 |     print("✅ Setup complete! Configuration is ready to use.")
+ 224 |     print("\nNext steps:")
+ 225 |     print("1. The disease_config_plantvillage.json has been created")
+ 226 |     print("2. Update streamlit_app.py to use the crop extraction function")
+ 227 |     print("3. Run: streamlit run app/streamlit_app.py")
+
+
+--- FILE: create_test_images.py ---
+   1 | """
+   2 | Generate sample test images for disease detection demo.
+   3 | Run this to create placeholder images for testing.
+   4 | """
+   5 | 
+   6 | import os
+   7 | import numpy as np
+   8 | from PIL import Image, ImageDraw
+   9 | import json
+  10 | 
+  11 | def create_sample_images():
+  12 |     """Create sample leaf images for testing."""
+  13 |     
+  14 |     # Create test samples directory
+  15 |     test_dir = 'data/processed_images/test_samples'
+  16 |     os.makedirs(test_dir, exist_ok=True)
+  17 |     
+  18 |     # Load disease labels
+  19 |     with open('data/disease_config.json', 'r') as f:
+  20 |         labels_data = json.load(f)
+  21 |     
+  22 |     # Create a sample image for each crop type with a healthy leaf
+  23 |     samples = {
+  24 |         'tomato_healthy.jpg': 'Tomato - Healthy',
+  25 |         'tomato_diseased.jpg': 'Tomato - Early Blight',
+  26 |         'potato_healthy.jpg': 'Potato - Healthy',
+  27 |         'potato_diseased.jpg': 'Potato - Late Blight',
+  28 |         'corn_healthy.jpg': 'Corn - Healthy',
+  29 |         'corn_diseased.jpg': 'Corn - Northern Leaf Blight',
+  30 |         'apple_healthy.jpg': 'Apple - Healthy',
+  31 |         'apple_diseased.jpg': 'Apple - Apple Scab',
+  32 |         'grape_healthy.jpg': 'Grape - Healthy',
+  33 |         'grape_diseased.jpg': 'Grape - Black Rot',
+  34 |         'pepper_healthy.jpg': 'Pepper - Healthy',
+  35 |         'pepper_diseased.jpg': 'Pepper - Bacterial Spot',
+  36 |         'strawberry_healthy.jpg': 'Strawberry - Healthy',
+  37 |         'squash_healthy.jpg': 'Squash - Healthy',
+  38 |     }
+  39 |     
+  40 |     for filename, label in samples.items():
+  41 |         # Create image (224x224 as per model requirements)
+  42 |         width, height = 224, 224
+  43 |         
+  44 |         # Create RGB image
+  45 |         is_diseased = 'diseased' in filename.lower()
+  46 |         
+  47 |         if is_diseased:
+  48 |             # Brown/reddish tones for diseased
+  49 |             img = Image.new('RGB', (width, height), color=(100, 80, 60))
+  50 |         else:
+  51 |             # Green tones for healthy
+  52 |             img = Image.new('RGB', (width, height), color=(50, 120, 50))
+  53 |         
+  54 |         # Add some texture
+  55 |         draw = ImageDraw.Draw(img, 'RGBA')
+  56 |         
+  57 |         # Draw some leaf-like patterns
+  58 |         for i in range(0, width, 20):
+  59 |             color = (np.random.randint(30, 150), np.random.randint(80, 180), np.random.randint(30, 100), 128)
+  60 |             draw.line([(i, 0), (i + 50, height)], fill=color, width=2)
+  61 |         
+  62 |         # Add some spots for diseased leaves
+  63 |         if is_diseased:
+  64 |             for _ in range(10):
+  65 |                 x = np.random.randint(0, width)
+  66 |                 y = np.random.randint(0, height)
+  67 |                 r = np.random.randint(3, 15)
+  68 |                 draw.ellipse([x-r, y-r, x+r, y+r], fill=(139, 69, 19, 200))
+  69 |         
+  70 |         # Save image
+  71 |         img_path = os.path.join(test_dir, filename)
+  72 |         img.save(img_path, 'JPEG', quality=85)
+  73 |         print(f"✅ Created: {img_path} - {label}")
+  74 |     
+  75 |     print(f"\n🎉 Sample images created in {test_dir}/")
+  76 |     print(f"   Total: {len(samples)} test images")
+  77 |     print("   Use these images to test the disease detection feature!")
+  78 | 
+  79 | if __name__ == '__main__':
+  80 |     create_sample_images()
+
+
+--- FILE: show_test_images.py ---
+   1 | """
+   2 | Quick Demo - Show Test Images Available for Testing
+   3 | """
+   4 | 
+   5 | import os
+   6 | from pathlib import Path
+   7 | 
+   8 | def list_test_images():
+   9 |     """List all test images available."""
+  10 |     print("\n" + "="*70)
+  11 |     print("🖼️  SAMPLE TEST IMAGES READY TO USE")
+  12 |     print("="*70)
+  13 |     
+  14 |     test_dir = Path("test_images")
+  15 |     if not test_dir.exists():
+  16 |         print("❌ test_images folder not found")
+  17 |         return
+  18 |     
+  19 |     images = sorted(test_dir.glob("*.jpg"))
+  20 |     
+  21 |     print(f"\n✅ Found {len(images)} test images\n")
+  22 |     print("IMAGES TO TEST:\n")
+  23 |     
+  24 |     for i, img in enumerate(images, 1):
+  25 |         disease = img.stem.replace("_sample", "")
+  26 |         print(f"{i:2}. {disease}")
+  27 |         print(f"    File: {img.name}")
+  28 |         print()
+  29 |     
+  30 |     print("="*70)
+  31 |     print("HOW TO TEST:")
+  32 |     print("="*70)
+  33 |     print("""
+  34 | 1. Start the app: streamlit run app/streamlit_app.py
+  35 | 
+  36 | 2. Go to "Disease Detection" tab
+  37 | 
+  38 | 3. Upload any image from test_images/ folder
+  39 | 
+  40 | 4. You should now see:
+  41 |    ✅ Crop Type (e.g., "Tomato", "Apple", "Corn")
+  42 |    ✅ Disease Name 
+  43 |    ✅ Severity Level
+  44 |    ✅ Confidence Score
+  45 | 
+  46 | EXAMPLE TEST IMAGES:
+  47 | • Apple___Apple_scab_sample.jpg → Apple crop with scab disease
+  48 | • Tomato___Early_blight_sample.jpg → Tomato crop with early blight
+  49 | • Potato___Late_blight_sample.jpg → Potato crop with late blight
+  50 | • Corn___Common_rust_sample.jpg → Corn with rust disease
+  51 | • Grape___Black_rot_sample.jpg → Grape with black rot
+  52 | 
+  53 | Try uploading these and the crop type will show correctly! 🌾
+  54 |     """)
+  55 | 
+  56 | if __name__ == "__main__":
+  57 |     list_test_images()
+
+
+--- FILE: get_metrics.py ---
+   1 | import os
+   2 | import sys
+   3 | import pandas as pd
+   4 | from pathlib import Path
+   5 | 
+   6 | project_root = Path("c:/minor project")
+   7 | sys.path.insert(0, str(project_root))
+   8 | 
+   9 | from training.train_yield_predictor import create_sample_yield_data, train_model
+  10 | from sklearn.model_selection import train_test_split
+  11 | from sklearn.preprocessing import StandardScaler
+  12 | 
+  13 | import logging
+  14 | logging.getLogger().setLevel(logging.ERROR)
+  15 | 
+  16 | df = create_sample_yield_data(500)
+  17 | df_encoded = pd.get_dummies(df, columns=['crop_type'], drop_first=True)
+  18 | X = df_encoded.drop('yield_kg_per_hectare', axis=1)
+  19 | y = df_encoded['yield_kg_per_hectare']
+  20 | X_train, X_test, y_train, y_test = train_test_split(X, y, test_size=0.2, random_state=42)
+  21 | 
+  22 | scaler = StandardScaler()
+  23 | X_train_scaled = scaler.fit_transform(X_train)
+  24 | X_test_scaled = scaler.transform(X_test)
+  25 | 
+  26 | results = {}
+  27 | for m in ["linear", "random_forest", "xgboost"]:
+  28 |     predictor, metrics = train_model(m, X_train_scaled, X_test_scaled, y_train, y_test)
+  29 |     results[m] = metrics
+  30 | 
+  31 | comparison_df = pd.DataFrame({
+  32 |     model: {
+  33 |         'RMSE': results[model]['rmse'],
+  34 |         'MAE': results[model]['mae'],
+  35 |         'R²': results[model]['r2'],
+  36 |         'Accuracy': results[model]['accuracy'],
+  37 |         'Precision': results[model]['precision'],
+  38 |         'Recall': results[model]['recall'],
+  39 |         'F1 Score': results[model]['f1']
+  40 |     }
+  41 |     for model in results.keys()
+  42 | }).T
+  43 | 
+  44 | comparison_df.to_csv("c:/minor project/temp_metrics.csv")
+  45 | print("Saved")
+
+
